@@ -2,8 +2,7 @@
 using BCrypt.Net;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using MVCPolygonProject.Data;
+using MVCPolygonProject.Business;
 using MVCPolygonProject.Models;
 using MVCPolygonProject.Models.Auth;
 
@@ -11,11 +10,11 @@ namespace MVCPolygonProject.Controllers;
 
 public class AccountController : Controller
 {
-    private readonly AppDbContext _db;
+    private readonly AuthService _authService;
 
-    public AccountController(AppDbContext db)
+    public AccountController(AuthService authService)
     {
-        _db = db;
+        _authService = authService;
     }
 
     [HttpGet]
@@ -27,23 +26,16 @@ public class AccountController : Controller
     {
         if (!ModelState.IsValid) return View(vm);
 
-        var exists = await _db.Users.AnyAsync(x => x.Email == vm.Email);
-        if (exists)
-        {
-            ModelState.AddModelError(nameof(vm.Email), "Bu email zaten kayıtlı.");
-            return View(vm);
-        }
-
+        // Email normalize + var mı kontrol + insert => service
         var hash = BCrypt.Net.BCrypt.HashPassword(vm.Password);
 
-        var user = new AppUser
+        var (ok, error) = await _authService.RegisterAsync(vm.Email, hash);
+        if (!ok)
         {
-            Email = vm.Email,
-            PasswordHash = hash
-        };
-
-        _db.Users.Add(user);
-        await _db.SaveChangesAsync();
+            // Servisten dönen hata mesajını Email alanına bağlayalım
+            ModelState.AddModelError(nameof(vm.Email), error ?? "Kayıt yapılamadı.");
+            return View(vm);
+        }
 
         return RedirectToAction(nameof(Login));
     }
@@ -57,13 +49,17 @@ public class AccountController : Controller
     {
         if (!ModelState.IsValid) return View(vm);
 
-        var user = await _db.Users.FirstOrDefaultAsync(x => x.Email == vm.Email);
+        // Kullanıcı bulma => service
+        var user = await _authService.FindByEmailAsync(vm.Email);
+
+        // Şifre doğrulama controller’da kalabilir
         if (user is null || !BCrypt.Net.BCrypt.Verify(vm.Password, user.PasswordHash))
         {
             ModelState.AddModelError(string.Empty, "Email veya şifre hatalı.");
             return View(vm);
         }
 
+        // Cookie auth => controller’da kalmalı
         var claims = new List<Claim>
         {
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),

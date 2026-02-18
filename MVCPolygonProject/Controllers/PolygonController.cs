@@ -1,49 +1,48 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using MVCPolygonProject.Data;
+using MVCPolygonProject.Business;
 
 namespace MVCPolygonProject.Controllers;
 
 [Authorize]
 public class PolygonController : Controller
 {
-    private readonly AppDbContext _db;
+    private readonly PolygonService _polygonService;
 
-    public PolygonController(AppDbContext db)
+    public PolygonController(PolygonService polygonService)
     {
-        _db = db;
+        _polygonService = polygonService;
     }
 
+    private bool TryGetUserId(out int userId)
+    {
+        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return int.TryParse(userIdStr, out userId);
+    }
+
+    [HttpGet]
     public async Task<IActionResult> List()
     {
-        // Login olan kullanıcının Id'si (cookie auth -> NameIdentifier claim)
-        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-        if (!int.TryParse(userIdStr, out var userId))
+        if (!TryGetUserId(out var userId))
             return RedirectToAction("Login", "Account");
 
-        var polygons = await _db.Polygons
-            .Where(p => p.UserId == userId)
-            .OrderByDescending(p => p.CreatedAt)
-            .ToListAsync();
-
+        var polygons = await _polygonService.GetUserPolygonsAsync(userId);
         return View(polygons);
     }
+
+    [HttpGet]
     public async Task<IActionResult> Detail(int id)
     {
-        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(userIdStr, out var userId))
+        if (!TryGetUserId(out var userId))
             return RedirectToAction("Login", "Account");
 
-        var polygon = await _db.Polygons
-            .FirstOrDefaultAsync(p => p.Id == id && p.UserId == userId);
+        // service imzası: (userId, id)
+        var polygon = await _polygonService.GetUserPolygonByIdAsync(userId, id);
 
         if (polygon is null)
             return NotFound();
 
         return View(polygon);
     }
-
 }
