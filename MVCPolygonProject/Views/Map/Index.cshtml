@@ -1,0 +1,191 @@
+﻿@{
+    ViewData["Title"] = "Map";
+}
+
+<link rel="stylesheet" href="https://unpkg.com/ol@7.4.0/ol.css" />
+
+<h2>Poligon Çizim Ekranı</h2>
+
+<form asp-controller="Account" asp-action="Logout" method="post">
+    @Html.AntiForgeryToken()
+    <button class="btn btn-danger">Çıkış Yap</button>
+</form>
+
+<hr />
+
+<div class="alert alert-success">
+    Login başarılı 🎉
+</div>
+
+<div class="mb-2">
+    <button id="btnStartDraw" type="button" class="btn btn-primary">Çizime Başla</button>
+    <button id="btnStopDraw" type="button" class="btn btn-secondary" disabled>Çizimi Bitir</button>
+</div>
+
+<div id="map" style="width:100%; height:500px; border:1px solid #ccc;"></div>
+
+<!-- Polygon Name Modal -->
+<div class="modal fade" id="polygonModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <h5 class="modal-title">Polygon Kaydet</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Polygon Adı</label>
+                    <input id="polygonName" class="form-control" maxlength="100" placeholder="Örn: Bölge-1" />
+                </div>
+
+                <div id="polygonSaveError" class="text-danger d-none"></div>
+
+                <!-- Anti-forgery token'ı JS ile okuyacağız -->
+                <form id="antiForgeryForm">
+                    @Html.AntiForgeryToken()
+                </form>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">İptal</button>
+                <button id="btnSavePolygon" type="button" class="btn btn-primary">Kaydet</button>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://unpkg.com/ol@7.4.0/dist/ol.js"></script>
+
+    <script>
+        window.addEventListener("load", function () {
+
+            // 1) Map + Layer
+            const vectorSource = new ol.source.Vector();
+            const vectorLayer = new ol.layer.Vector({ source: vectorSource });
+
+            const map = new ol.Map({
+                target: "map",
+                layers: [
+                    new ol.layer.Tile({ source: new ol.source.OSM() }),
+                    vectorLayer
+                ],
+                view: new ol.View({
+                    center: ol.proj.fromLonLat([35, 39]),
+                    zoom: 6
+                })
+            });
+
+            let draw = null;
+            let lastDrawnGeoJson = null;
+
+            const btnStart = document.getElementById("btnStartDraw");
+            const btnStop = document.getElementById("btnStopDraw");
+            const btnSave = document.getElementById("btnSavePolygon");
+            const txtName = document.getElementById("polygonName");
+            const errBox = document.getElementById("polygonSaveError");
+
+            const modalEl = document.getElementById("polygonModal");
+            const modal = new bootstrap.Modal(modalEl);
+
+            // Anti-forgery token oku (form içindeki gizli inputtan)
+            const tokenInput = document.querySelector("#antiForgeryForm input[name='__RequestVerificationToken']");
+            const antiForgeryToken = tokenInput ? tokenInput.value : null;
+
+            // 2) Start drawing
+            btnStart.addEventListener("click", () => {
+                if (draw) return;
+
+                draw = new ol.interaction.Draw({
+                    source: vectorSource,
+                    type: "Polygon"
+                });
+
+                map.addInteraction(draw);
+
+                btnStart.disabled = true;
+                btnStop.disabled = false;
+
+                draw.on("drawend", function (evt) {
+                    // çizim bitti -> GeoJSON al
+                    const feature = evt.feature;
+                    lastDrawnGeoJson = new ol.format.GeoJSON().writeFeature(feature);
+
+                    // modalı aç
+                    errBox.classList.add("d-none");
+                    errBox.innerText = "";
+                    txtName.value = "";
+                    modal.show();
+                });
+            });
+
+            // 3) Stop drawing
+            btnStop.addEventListener("click", () => {
+                if (!draw) return;
+
+                map.removeInteraction(draw);
+                draw = null;
+
+                btnStart.disabled = false;
+                btnStop.disabled = true;
+            });
+
+            // 4) Save polygon -> POST /Map/SavePolygon
+            btnSave.addEventListener("click", async () => {
+                errBox.classList.add("d-none");
+                errBox.innerText = "";
+
+                const name = (txtName.value || "").trim();
+
+                if (!name || name.length < 2) {
+                    errBox.innerText = "Polygon adı en az 2 karakter olmalı.";
+                    errBox.classList.remove("d-none");
+                    return;
+                }
+
+                if (!lastDrawnGeoJson || lastDrawnGeoJson.length < 10) {
+                    errBox.innerText = "Geometri bulunamadı. Tekrar çiz.";
+                    errBox.classList.remove("d-none");
+                    return;
+                }
+
+                try {
+                    const res = await fetch("/Map/SavePolygon", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            ...(antiForgeryToken ? { "RequestVerificationToken": antiForgeryToken } : {})
+                        },
+                        body: JSON.stringify({
+                            name: name,
+                            geoJson: lastDrawnGeoJson
+                        })
+                    });
+
+                    if (!res.ok) {
+                        const data = await res.json().catch(() => null);
+                        const msg = (data && data.message) ? data.message : ("Hata: " + res.status);
+                        errBox.innerText = msg;
+                        errBox.classList.remove("d-none");
+                        return;
+                    }
+
+                    modal.hide();
+
+                    // istersen reload yerine ekranda "Kaydedildi" gösterebiliriz
+                    // şimdilik kolay: sayfayı yenile
+                    location.reload();
+
+                } catch (e) {
+                    errBox.innerText = "İstek atılamadı: " + e;
+                    errBox.classList.remove("d-none");
+                }
+            });
+
+            setTimeout(() => map.updateSize(), 200);
+        });
+    </script>
+}
