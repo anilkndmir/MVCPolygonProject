@@ -13,13 +13,15 @@
 
 <hr />
 
-<div class="alert alert-success">
-    Login başarılı 🎉
+<div id="loginAlert" class="alert alert-success alert-dismissible fade show" role="alert">
+    Giriş başarılı 🎉
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Kapat"></button>
 </div>
 
 <div class="mb-2">
     <button id="btnStartDraw" type="button" class="btn btn-primary">Çizime Başla</button>
     <button id="btnStopDraw" type="button" class="btn btn-secondary" disabled>Çizimi Bitir</button>
+    <a class="btn btn-outline-dark ms-2" href="/Polygon/List">Poligonları Listele</a>
 </div>
 
 <div id="map" style="width:100%; height:500px; border:1px solid #ccc;"></div>
@@ -62,6 +64,22 @@
 
     <script>
         window.addEventListener("load", function () {
+
+            // ✅ Login alert otomatik kapanma (3 saniye) + X ile kapanabilir
+            const loginAlertEl = document.getElementById("loginAlert");
+            if (loginAlertEl) {
+                setTimeout(() => {
+                    try {
+                        if (window.bootstrap && bootstrap.Alert) {
+                            bootstrap.Alert.getOrCreateInstance(loginAlertEl).close();
+                        } else {
+                            loginAlertEl.remove();
+                        }
+                    } catch {
+                        loginAlertEl.remove();
+                    }
+                }, 3000);
+            }
 
             // 1) Map + Layer
             const vectorSource = new ol.source.Vector();
@@ -174,9 +192,6 @@
                     }
 
                     modal.hide();
-
-                    // istersen reload yerine ekranda "Kaydedildi" gösterebiliriz
-                    // şimdilik kolay: sayfayı yenile
                     location.reload();
 
                 } catch (e) {
